@@ -1,0 +1,881 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>1% Eye-Test Challenge - Live Stream Arcade Engine</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Tone.js for crisp synthesized game sound effects and background music -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <!-- Google Fonts: Orbitron (Arcade Timer/Headers), Inter & Poppins -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@700;800;900&family=Orbitron:wght@700;800;900&family=Poppins:wght@600;700;800;900&display=swap" rel="stylesheet">
+    
+    <style>
+        body {
+            font-family: 'Poppins', sans-serif;
+            background-color: #050811;
+            background-image: 
+                radial-gradient(circle at 20% 20%, rgba(99, 102, 241, 0.18) 0%, transparent 45%),
+                radial-gradient(circle at 80% 80%, rgba(236, 72, 153, 0.15) 0%, transparent 45%),
+                linear-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+            background-size: 100% 100%, 100% 100%, 36px 36px, 36px 36px;
+            color: #ffffff;
+            overflow: hidden;
+            user-select: none;
+        }
+
+        .arcade-font {
+            font-family: 'Orbitron', sans-serif;
+        }
+
+        .num-font {
+            font-family: 'Inter', sans-serif;
+        }
+
+        /* Aspect Ratio Canvas Frame */
+        #stream-stage {
+            transition: all 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+            box-shadow: 0 0 60px rgba(79, 70, 229, 0.35), inset 0 0 30px rgba(15, 23, 42, 0.9);
+            background: radial-gradient(circle at top, #171e38 0%, #090d1a 100%);
+        }
+
+        /* Desktop Landscape 16:9 */
+        .stage-landscape {
+            width: min(98vw, calc(96vh * (16 / 9)));
+            height: min(96vh, calc(98vw * (9 / 16)));
+        }
+
+        /* Mobile Vertical / YouTube Shorts 9:16 */
+        .stage-portrait {
+            width: min(96vw, calc(96vh * (9 / 16)));
+            height: min(96vh, calc(96vw * (16 / 9)));
+        }
+
+        /* Game Card & Beveled Borders */
+        .game-panel {
+            background: linear-gradient(180deg, rgba(30, 41, 59, 0.85) 0%, rgba(15, 23, 42, 0.92) 100%);
+            border: 2px solid rgba(129, 140, 248, 0.3);
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.15);
+        }
+
+        .board-arena {
+            background: radial-gradient(circle at center, rgba(15, 23, 42, 0.95) 0%, rgba(7, 10, 20, 0.98) 100%);
+            border: 2px solid rgba(99, 102, 241, 0.35);
+            box-shadow: inset 0 0 35px rgba(0, 0, 0, 0.85);
+        }
+
+        /* Pulse & Highlight Animation for the Correct Answer */
+        @keyframes targetPulse {
+            0% {
+                transform: scale(1);
+                box-shadow: 0 0 0 0 rgba(16, 185, 129, 1), inset 0 0 12px rgba(16, 185, 129, 0.8);
+            }
+            50% {
+                transform: scale(1.26);
+                box-shadow: 0 0 28px 10px rgba(16, 185, 129, 0.85), inset 0 0 18px rgba(255, 255, 255, 0.9);
+            }
+            100% {
+                transform: scale(1.18);
+                box-shadow: 0 0 18px 6px rgba(16, 185, 129, 0.9);
+            }
+        }
+
+        .answer-highlight {
+            animation: targetPulse 0.65s infinite alternate ease-in-out !important;
+            background: rgba(16, 185, 129, 0.35) !important;
+            border: 3px solid #34d399 !important;
+            border-radius: 12px;
+            z-index: 25;
+            position: relative;
+        }
+
+        .dimmed-item {
+            opacity: 0.18;
+            filter: grayscale(90%) blur(0.5px);
+            transition: all 0.35s ease;
+        }
+
+        /* Center Result Modal Pop-In */
+        @keyframes modalZoomIn {
+            0% { opacity: 0; transform: translate(-50%, -50%) scale(0.75); }
+            70% { opacity: 1; transform: translate(-50%, -50%) scale(1.04); }
+            100% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+        }
+
+        .center-result-card {
+            animation: modalZoomIn 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+            background: linear-gradient(145deg, rgba(15, 23, 42, 0.96) 0%, rgba(6, 78, 59, 0.94) 100%);
+            border: 3px solid #34d399;
+            box-shadow: 0 0 70px rgba(16, 185, 129, 0.65), 0 20px 50px rgba(0, 0, 0, 0.9);
+        }
+
+        /* Grid Cell Entrance */
+        @keyframes popIn {
+            0% { opacity: 0; transform: scale(0.65); }
+            100% { opacity: 1; transform: scale(1); }
+        }
+
+        .grid-cell {
+            animation: popIn 0.28s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+            transition: transform 0.2s ease, opacity 0.3s ease;
+        }
+
+        /* Urgent Timer Pulse when <= 4s */
+        @keyframes urgentPulse {
+            0%, 100% { transform: scale(1); border-color: #ef4444; box-shadow: 0 0 20px rgba(239, 68, 68, 0.6); }
+            50% { transform: scale(1.06); border-color: #fca5a5; box-shadow: 0 0 35px rgba(239, 68, 68, 0.95); }
+        }
+        .timer-urgent {
+            animation: urgentPulse 0.6s infinite;
+        }
+    </style>
+</head>
+<body class="h-screen w-screen flex items-center justify-center p-1 sm:p-2">
+
+    <!-- MAIN STREAM CANVAS FRAME (Switchable 16:9 or 9:16) -->
+    <div id="stream-stage" class="stage-landscape relative rounded-3xl border-2 border-indigo-500/40 flex flex-col justify-between p-2.5 sm:p-4 overflow-hidden">
+
+        <!-- TOP HOOK BAR: Clean Challenge Hook + Aspect Ratio & Sound Controls -->
+        <div class="w-full flex items-center justify-between gap-2 z-20 pt-0.5">
+            <!-- Center/Left: Clean Full-Width Psychological Hook Text -->
+            <div class="flex-1 text-center px-1">
+                <p id="hook-banner" class="text-[11px] sm:text-sm md:text-base font-black tracking-wide text-amber-300 uppercase drop-shadow-[0_2px_6px_rgba(0,0,0,0.8)]">
+                    🔥 ONLY 1% GENIUS EYES CAN SOLVE THIS! ARE YOU ONE OF THEM? 🔥
+                </p>
+            </div>
+
+            <!-- Right: Stream Controls (Start/Pause + 16:9 / 9:16 Switcher + Audio) -->
+            <div class="flex items-center gap-1.5 shrink-0">
+                <button id="play-pause-btn" onclick="togglePlayPause()" title="Start or Pause Game Loop"
+                    class="px-2.5 py-1 rounded-xl bg-emerald-600/80 hover:bg-emerald-500 border border-emerald-400/70 text-white font-bold text-[10px] sm:text-xs transition flex items-center gap-1 shadow-md cursor-pointer">
+                    <span id="play-pause-icon">⏸️</span>
+                    <span id="play-pause-label">PAUSE</span>
+                </button>
+                <button id="ratio-btn" onclick="toggleAspectRatio()" title="Switch 16:9 Desktop / 9:16 Vertical Stream"
+                    class="px-2.5 py-1 rounded-xl bg-indigo-600/40 hover:bg-indigo-600/70 border border-indigo-400/60 text-indigo-100 font-bold text-[10px] sm:text-xs transition flex items-center gap-1 shadow-md cursor-pointer">
+                    <span>🖥️</span>
+                    <span id="ratio-label">16:9</span>
+                </button>
+                <button onclick="toggleAudio()" title="Toggle Music & SFX"
+                    class="p-1.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-600 text-slate-200 transition text-xs font-bold shadow-md cursor-pointer">
+                    <span id="sound-icon">🔇</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- QUESTION & HIGH-VISIBILITY ARCADE TIMER HEADER -->
+        <header class="w-full game-panel rounded-2xl px-4 sm:px-6 py-3 my-1.5 flex items-center justify-between gap-4 z-20">
+            <!-- Centered Question & Instruction -->
+            <div class="flex-1 text-center flex flex-col items-center justify-center">
+                <h1 id="question-text" class="text-xl sm:text-3xl md:text-4xl font-extrabold text-white tracking-normal text-center leading-snug">
+                    Loading Challenge...
+                </h1>
+                <p id="sub-instruction" class="text-xs sm:text-base text-slate-300 font-semibold mt-1 text-center">
+                    Comment Row & Column in chat!
+                </p>
+            </div>
+
+            <!-- Prominent Arcade Countdown Timer -->
+            <div id="timer-box" class="shrink-0 flex flex-col items-center justify-center bg-slate-950 border-2 border-amber-400 rounded-2xl px-3 sm:px-4 py-1 sm:py-1.5 shadow-[0_0_20px_rgba(251,191,36,0.35)] min-w-[72px] sm:min-w-[92px]">
+                <span class="text-[9px] sm:text-[10px] font-extrabold uppercase tracking-widest text-amber-300/90">TIME LEFT</span>
+                <div class="flex items-baseline gap-0.5">
+                    <span id="timer-display" class="arcade-font text-2xl sm:text-4xl font-black text-amber-400 leading-none">12</span>
+                    <span class="text-xs font-bold text-amber-200">s</span>
+                </div>
+            </div>
+        </header>
+
+        <!-- THICK GLOWING PROGRESS BAR -->
+        <div class="w-full bg-slate-900/90 h-2.5 sm:h-3 rounded-full overflow-hidden border border-indigo-500/30 p-0.5 mb-1.5 z-20">
+            <div id="progress-bar" class="h-full rounded-full bg-gradient-to-r from-emerald-400 via-amber-400 to-rose-500 transition-all duration-300 ease-linear shadow-[0_0_12px_rgba(251,191,36,0.7)]" style="width: 100%;"></div>
+        </div>
+
+        <!-- MAIN GAME ARENA (PUZZLE BOARD) -->
+        <main class="relative flex-1 w-full flex items-center justify-center overflow-hidden">
+            <!-- Dynamic Grid Container -->
+            <div id="puzzle-board" class="w-full h-full board-arena rounded-2xl p-2 sm:p-3.5 grid place-items-center overflow-hidden">
+                <!-- Cells dynamically rendered here -->
+            </div>
+
+            <!-- CENTER RESULT POPUP CARD (Appears dead-center when time runs out) -->
+            <div id="center-result-modal" class="hidden absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-40 center-result-card rounded-3xl px-6 py-5 sm:px-8 sm:py-6 text-center w-11/12 max-w-md">
+                <div class="inline-flex items-center gap-1.5 bg-emerald-500/20 border border-emerald-400/50 px-3 py-1 rounded-full text-emerald-300 text-xs font-black uppercase tracking-widest mb-2">
+                    <span>⚡ TIME'S UP! SOLUTION</span>
+                </div>
+                
+                <div id="result-visual-badge" class="text-4xl sm:text-5xl font-black text-white my-1 drop-shadow-lg">
+                    🎯
+                </div>
+
+                <h2 id="answer-text" class="text-xl sm:text-2xl font-black text-amber-300 tracking-tight mt-1">
+                    Row 4, Column 7
+                </h2>
+
+                <div class="mt-4 pt-3 border-t border-emerald-400/25 flex items-center justify-center gap-2 text-xs sm:text-sm font-bold text-slate-200">
+                    <span>Next challenge in</span>
+                    <span id="next-countdown" class="arcade-font inline-flex items-center justify-center w-7 h-7 rounded-lg bg-amber-400 text-slate-950 font-black text-base">4</span>
+                    <span>sec...</span>
+                </div>
+            </div>
+        </main>
+
+        <!-- BOTTOM ARCADE TICKER -->
+        <footer class="w-full game-panel rounded-xl px-3 py-1.5 mt-1.5 flex items-center justify-between gap-2 text-[11px] sm:text-xs text-slate-300 z-20">
+            <div class="flex items-center gap-2 truncate">
+                <span class="bg-indigo-500/30 text-indigo-200 px-2 py-0.5 rounded-md font-extrabold border border-indigo-400/40 shrink-0">🏆 CHALLENGE</span>
+                <span id="engagement-tip" class="truncate font-semibold text-slate-200">Can you spot it before the 12s timer hits zero? Type your guess!</span>
+            </div>
+            <div class="hidden sm:flex items-center gap-2 text-amber-300/90 font-bold shrink-0">
+                <span>⚡ 24/7 BRAIN ARENA</span>
+            </div>
+        </footer>
+
+    </div>
+
+    <script>
+        /**
+         * ============================================================================
+         * 1% EYE-TEST CHALLENGE - ARCADE LIVE STREAM ENGINE
+         * Features:
+         * - Switchable 16:9 (Desktop) & 9:16 (Vertical/Shorts) Live Canvas
+         * - Deceptive Number, Letter, Double-Digit Trap & Emoji Puzzles
+         * - Fast 12-second solving window + Center-screen Result Card
+         * - Continuous synthesized Tone.js background arcade music & SFX
+         * ============================================================================
+         */
+
+        const PUZZLE_DURATION = 12; // 12 seconds to solve
+        const REVEAL_DURATION = 4;  // 4-second center result reveal before next round
+
+        // State Variables
+        let isPortrait = false;
+        let isPaused = false;
+        let puzzleCount = 0;
+        let timeLeft = PUZZLE_DURATION;
+        let revealLeft = REVEAL_DURATION;
+        let phase = 'SOLVING'; // 'SOLVING' | 'REVEAL'
+        let timerInterval = null;
+        let lastCategory = -1;
+        let usedSignatures = new Set();
+        let audioEnabled = false;
+        let synth = null;
+        let bgMusicLoop = null;
+        let bgPadSynth = null;
+        let bgBassSynth = null;
+
+        // DOM Elements
+        const streamStage = document.getElementById('stream-stage');
+        const playPauseBtn = document.getElementById('play-pause-btn');
+        const playPauseIcon = document.getElementById('play-pause-icon');
+        const playPauseLabel = document.getElementById('play-pause-label');
+        const ratioLabel = document.getElementById('ratio-label');
+        const ratioBtn = document.getElementById('ratio-btn');
+        const hookBanner = document.getElementById('hook-banner');
+        const questionText = document.getElementById('question-text');
+        const subInstruction = document.getElementById('sub-instruction');
+        const timerBox = document.getElementById('timer-box');
+        const timerDisplay = document.getElementById('timer-display');
+        const progressBar = document.getElementById('progress-bar');
+        const puzzleBoard = document.getElementById('puzzle-board');
+        const centerResultModal = document.getElementById('center-result-modal');
+        const resultVisualBadge = document.getElementById('result-visual-badge');
+        const answerText = document.getElementById('answer-text');
+        const nextCountdown = document.getElementById('next-countdown');
+        const engagementTip = document.getElementById('engagement-tip');
+
+        // Rotating Psychological Hooks
+        const HOOK_BANNERS = [
+            "🔥 ONLY 1% GENIUS EYES CAN SOLVE THIS! ARE YOU ONE OF THEM? 🔥",
+            "🧠 99% OF PEOPLE FAIL THIS EYE TEST! PROVE THEM WRONG! 🧠",
+            "⚡ EXTREME FOCUS CHALLENGE! CAN YOU BEAT THE CLOCK? ⚡",
+            "👁️ HAWK-EYE TEST: ONLY TRUE OBSERVERS SPOT THIS FAST! 👁️",
+            "🏆 LEVEL: IMPOSSIBLE! COMMENT YOUR ANSWER BEFORE TIME RUNS OUT! 🏆"
+        ];
+
+        const ENGAGEMENT_TIPS = [
+            "Type the exact Row & Column in live chat if you found it!",
+            "Subscribe & join the 1% Club if you solved the last round!",
+            "98% of viewers miss the hidden trap—look closer!",
+            "Drop a '🔥' in chat if your eyes are sharper than the timer!"
+        ];
+
+        // ============================================================================
+        // PUZZLE DATASETS (Numbers, Letters, Double-Digit Traps, Rotations, Emojis)
+        // ============================================================================
+        const NUMBER_LETTER_TRAPS = [
+            { main: '8', odd: 'B', label: "the Letter 'B'" },
+            { main: '0', odd: 'O', label: "the Letter 'O'" },
+            { main: '6', odd: '9', label: "the Number '9'" },
+            { main: '9', odd: '6', label: "the Number '6'" },
+            { main: '5', odd: 'S', label: "the Letter 'S'" },
+            { main: '2', odd: 'Z', label: "the Letter 'Z'" },
+            { main: '1', odd: 'I', label: "the Letter 'I'" },
+            { main: 'E', odd: 'F', label: "the Letter 'F'" },
+            { main: 'M', odd: 'W', label: "the Letter 'W'" },
+            { main: 'Q', odd: 'O', label: "the Letter 'O'" },
+            { main: 'P', odd: 'R', label: "the Letter 'R'" },
+            { main: '7', odd: '1', label: "the Number '1'" }
+        ];
+
+        const DOUBLE_CODE_TRAPS = [
+            { main: '88', odd: '8B', label: "'8B'" },
+            { main: '66', odd: '69', label: "'69'" },
+            { main: '55', odd: '5S', label: "'5S'" },
+            { main: '00', odd: '0O', label: "'0O'" },
+            { main: '99', odd: '96', label: "'96'" },
+            { main: '22', odd: '2Z', label: "'2Z'" },
+            { main: 'EE', odd: 'EF', label: "'EF'" },
+            { main: 'MM', odd: 'MN', label: "'MN'" },
+            { main: '33', odd: '38', label: "'38'" },
+            { main: '77', odd: '71', label: "'71'" }
+        ];
+
+        const ROTATED_GLYPH_PAIRS = [
+            { glyph: 'b', oddTransform: 'rotate(180deg)', label: "the Upside-Down 'b'" },
+            { glyph: '6', oddTransform: 'rotate(180deg)', label: "the Upside-Down '6'" },
+            { glyph: '7', oddTransform: 'scaleX(-1)', label: "the Backwards '7'" },
+            { glyph: '3', oddTransform: 'scaleX(-1)', label: "the Backwards '3'" },
+            { glyph: 'R', oddTransform: 'scaleX(-1)', label: "the Backwards 'R'" },
+            { glyph: 'N', oddTransform: 'scaleX(-1)', label: "the Backwards 'N'" },
+            { glyph: '🔑', oddTransform: 'rotate(180deg)', label: "the Flipped Key" },
+            { glyph: '➔', oddTransform: 'rotate(180deg)', label: "the Left Arrow" }
+        ];
+
+        const SUBTLE_EMOJI_PAIRS = [
+            { main: '😀', odd: '😃', name: 'Open-Eyed Smile' },
+            { main: '😊', odd: '☺️', name: 'Soft Blush Face' },
+            { main: '😐', odd: '😑', name: 'Closed-Eye Neutral Face' },
+            { main: '🧐', odd: '🤓', name: 'Two-Lens Glasses Face' },
+            { main: '🍎', odd: '🍅', name: 'Tomato' },
+            { main: '🍋', odd: '🍐', name: 'Pear' },
+            { main: '⚽', odd: '⚾', name: 'Baseball' },
+            { main: '🔒', odd: '🔓', name: 'Unlocked Padlock' },
+            { main: '🌕', odd: '🌖', name: 'Waning Moon' },
+            { main: '🍀', odd: '☘️', name: 'Three-Leaf Shamrock' }
+        ];
+
+        const COUNTING_TARGETS = [
+            { target: '7', distractors: ['1', 'L', 'T'], name: "Number 7s" },
+            { target: 'B', distractors: ['8', '3', 'R'], name: "Letter Bs" },
+            { target: '9', distractors: ['6', '8', '0'], name: "Number 9s" },
+            { target: '🐝', distractors: ['🌻', '🌼', '🍯'], name: "Bees (🐝)" },
+            { target: '💎', distractors: ['🔷', '🔹', '💠'], name: "Diamonds (💎)" },
+            { target: '⭐', distractors: ['✨', '🌟', '⚡'], name: "Stars (⭐)" }
+        ];
+
+        // ============================================================================
+        // SYNTHESIZED AUDIO ENGINE (TONE.JS BACKGROUND MUSIC + SFX)
+        // ============================================================================
+        function initAudioSystem() {
+            if (!synth) {
+                synth = new Tone.PolySynth(Tone.Synth, {
+                    oscillator: { type: 'triangle' },
+                    envelope: { attack: 0.02, decay: 0.15, sustain: 0.1, release: 0.4 }
+                }).toDestination();
+                synth.volume.value = -10;
+            }
+
+            if (!bgBassSynth) {
+                bgBassSynth = new Tone.Synth({
+                    oscillator: { type: 'sine' },
+                    envelope: { attack: 0.04, decay: 0.2, sustain: 0.2, release: 0.3 }
+                }).toDestination();
+                bgBassSynth.volume.value = -16;
+            }
+
+            if (!bgPadSynth) {
+                bgPadSynth = new Tone.PolySynth(Tone.Synth, {
+                    oscillator: { type: 'sine' },
+                    envelope: { attack: 0.08, decay: 0.25, sustain: 0.15, release: 0.5 }
+                }).toDestination();
+                bgPadSynth.volume.value = -18;
+            }
+
+            if (!bgMusicLoop) {
+                const melody = [
+                    'C4', 'E4', 'G4', 'B4',
+                    'A4', 'E4', 'C4', 'E4',
+                    'F4', 'A4', 'C5', 'A4',
+                    'G4', 'D4', 'B3', 'D4'
+                ];
+                const bassNotes = ['C2', 'C2', 'A1', 'A1', 'F1', 'F1', 'G1', 'G1'];
+                let step = 0;
+
+                Tone.Transport.bpm.value = 112;
+                bgMusicLoop = new Tone.Loop((time) => {
+                    if (!audioEnabled || isPaused) return;
+                    const note = melody[step % melody.length];
+                    bgPadSynth.triggerAttackRelease(note, '8n', time);
+                    if (step % 2 === 0) {
+                        const bass = bassNotes[(step / 2) % bassNotes.length];
+                        bgBassSynth.triggerAttackRelease(bass, '4n', time);
+                    }
+                    step++;
+                }, '8n');
+            }
+        }
+
+        async function toggleAudio() {
+            const icon = document.getElementById('sound-icon');
+            if (!audioEnabled) {
+                await Tone.start();
+                initAudioSystem();
+                audioEnabled = true;
+                icon.textContent = '🔊';
+                if (!isPaused) {
+                    bgMusicLoop.start(0);
+                    Tone.Transport.start();
+                }
+                playTone('E5', '16n');
+            } else {
+                audioEnabled = false;
+                icon.textContent = '🔇';
+                Tone.Transport.pause();
+            }
+        }
+
+        // Auto-unlock audio on first user click anywhere if not yet enabled
+        document.addEventListener('pointerdown', async () => {
+            if (!audioEnabled && !isPaused) {
+                try {
+                    await Tone.start();
+                    initAudioSystem();
+                    audioEnabled = true;
+                    document.getElementById('sound-icon').textContent = '🔊';
+                    bgMusicLoop.start(0);
+                    Tone.Transport.start();
+                } catch (e) {
+                    // Ignore if browser blocks autoplay before explicit button click
+                }
+            }
+        }, { once: true });
+
+        function playTone(note, duration = '16n') {
+            if (!audioEnabled || !synth) return;
+            try {
+                synth.triggerAttackRelease(note, duration);
+            } catch (e) {}
+        }
+
+        function playRevealFanfare() {
+            if (!audioEnabled || !synth) return;
+            try {
+                const now = Tone.now();
+                synth.triggerAttackRelease('C5', '16n', now);
+                synth.triggerAttackRelease('E5', '16n', now + 0.09);
+                synth.triggerAttackRelease('G5', '16n', now + 0.18);
+                synth.triggerAttackRelease('C6', '8n', now + 0.27);
+            } catch (e) {}
+        }
+
+        // ============================================================================
+        // START / PAUSE STREAM CONTROLLER
+        // ============================================================================
+        function togglePlayPause() {
+            isPaused = !isPaused;
+
+            if (isPaused) {
+                playPauseIcon.textContent = '▶️';
+                playPauseLabel.textContent = 'START';
+                playPauseBtn.classList.remove('bg-emerald-600/80', 'hover:bg-emerald-500', 'border-emerald-400/70');
+                playPauseBtn.classList.add('bg-amber-600/90', 'hover:bg-amber-500', 'border-amber-400/80');
+                timerBox.classList.remove('timer-urgent');
+
+                // Pause background music if running
+                if (audioEnabled && Tone.Transport.state === "started") {
+                    Tone.Transport.pause();
+                }
+            } else {
+                playPauseIcon.textContent = '⏸️';
+                playPauseLabel.textContent = 'PAUSE';
+                playPauseBtn.classList.remove('bg-amber-600/90', 'hover:bg-amber-500', 'border-amber-400/80');
+                playPauseBtn.classList.add('bg-emerald-600/80', 'hover:bg-emerald-500', 'border-emerald-400/70');
+
+                // Resume background music if audio is enabled
+                if (audioEnabled && Tone.Transport.state !== "started") {
+                    Tone.Transport.start();
+                }
+            }
+        }
+
+        // ============================================================================
+        // ASPECT RATIO SWITCHER (16:9 DESKTOP vs 9:16 SHORTS/VERTICAL)
+        // ============================================================================
+        function toggleAspectRatio() {
+            isPortrait = !isPortrait;
+            if (isPortrait) {
+                streamStage.classList.remove('stage-landscape');
+                streamStage.classList.add('stage-portrait');
+                ratioLabel.textContent = '9:16';
+                ratioBtn.querySelector('span:first-child').textContent = '📱';
+            } else {
+                streamStage.classList.remove('stage-portrait');
+                streamStage.classList.add('stage-landscape');
+                ratioLabel.textContent = '16:9';
+                ratioBtn.querySelector('span:first-child').textContent = '🖥️';
+            }
+            // Regenerate puzzle so grid dimensions perfectly fit the new aspect ratio
+            setTimeout(() => {
+                loadNextPuzzle();
+            }, 60);
+        }
+
+        function getGridDimensions(dense = false) {
+            if (isPortrait) {
+                // Vertical 9:16 (Mobile/Shorts): Large, crisp tiles
+                return dense ? { cols: 6, rows: 9 } : { cols: 6, rows: 8 };
+            } else {
+                // Desktop 16:9: Large, crisp tiles optimized for desktop stream
+                return dense ? { cols: 13, rows: 6 } : { cols: 12, rows: 6 };
+            }
+        }
+
+        function pickUniqueItem(array, categoryPrefix) {
+            if (usedSignatures.size > 45) usedSignatures.clear();
+            let chosen, sig;
+            let tries = 0;
+            do {
+                chosen = array[Math.floor(Math.random() * array.length)];
+                sig = categoryPrefix + '_' + JSON.stringify(chosen);
+                tries++;
+            } while (usedSignatures.has(sig) && tries < 25);
+            usedSignatures.add(sig);
+            return chosen;
+        }
+
+        // ============================================================================
+        // PUZZLE GENERATORS (5 High-Retention Formats)
+        // ============================================================================
+
+        // 1. Deceptive Number & Letter Matrix (e.g. 'B' hidden in '8's)
+        function generateNumberLetterPuzzle() {
+            const pair = pickUniqueItem(NUMBER_LETTER_TRAPS, 'numlet');
+            const { cols, rows } = getGridDimensions(true);
+            const total = cols * rows;
+            const targetIndex = Math.floor(Math.random() * total);
+
+            const cells = [];
+            for (let i = 0; i < total; i++) {
+                const isTarget = i === targetIndex;
+                cells.push({
+                    content: isTarget ? pair.odd : pair.main,
+                    isTarget,
+                    isText: true
+                });
+            }
+
+            const tRow = Math.floor(targetIndex / cols) + 1;
+            const tCol = (targetIndex % cols) + 1;
+
+            return {
+                question: `Find ${pair.label}`,
+                sub: `Hidden among '${pair.main}'s — Comment Row & Column!`,
+                cols, rows, cells,
+                visualBadge: pair.odd,
+                answerSummary: `Row ${tRow}, Column ${tCol}`,
+                isCode: false
+            };
+        }
+
+        // 2. Double-Digit / Code Matrix (e.g. '8B' hidden in '88's, '69' in '66's)
+        function generateDoubleCodePuzzle() {
+            const pair = pickUniqueItem(DOUBLE_CODE_TRAPS, 'dblcode');
+            const { cols, rows } = getGridDimensions(false);
+            const total = cols * rows;
+            const targetIndex = Math.floor(Math.random() * total);
+
+            const cells = [];
+            for (let i = 0; i < total; i++) {
+                const isTarget = i === targetIndex;
+                cells.push({
+                    content: isTarget ? pair.odd : pair.main,
+                    isTarget,
+                    isText: true
+                });
+            }
+
+            const tRow = Math.floor(targetIndex / cols) + 1;
+            const tCol = (targetIndex % cols) + 1;
+
+            return {
+                question: `Spot ${pair.label}`,
+                sub: `Only ONE ${pair.label} is hidden among '${pair.main}'s!`,
+                cols, rows, cells,
+                visualBadge: pair.odd,
+                answerSummary: `Row ${tRow}, Column ${tCol}`,
+                isCode: true
+            };
+        }
+
+        // 3. Flipped / Rotated Number, Letter, or Icon Illusion
+        function generateRotatedPuzzle() {
+            const item = pickUniqueItem(ROTATED_GLYPH_PAIRS, 'rot');
+            const { cols, rows } = getGridDimensions(true);
+            const total = cols * rows;
+            const targetIndex = Math.floor(Math.random() * total);
+
+            const cells = [];
+            for (let i = 0; i < total; i++) {
+                const isTarget = i === targetIndex;
+                cells.push({
+                    content: item.glyph,
+                    transform: isTarget ? item.oddTransform : 'none',
+                    isTarget,
+                    isText: true
+                });
+            }
+
+            const tRow = Math.floor(targetIndex / cols) + 1;
+            const tCol = (targetIndex % cols) + 1;
+
+            return {
+                question: `Find ${item.label}`,
+                sub: `Spot the flipped symbol — Comment Row & Column!`,
+                cols, rows, cells,
+                visualBadge: item.glyph,
+                visualTransform: item.oddTransform,
+                answerSummary: `Row ${tRow}, Column ${tCol}`,
+                isCode: false
+            };
+        }
+
+        // 4. Subtle Emoji Twins
+        function generateSubtleEmojiPuzzle() {
+            const pair = pickUniqueItem(SUBTLE_EMOJI_PAIRS, 'emoji');
+            const { cols, rows } = getGridDimensions(false);
+            const total = cols * rows;
+            const targetIndex = Math.floor(Math.random() * total);
+
+            const cells = [];
+            for (let i = 0; i < total; i++) {
+                const isTarget = i === targetIndex;
+                cells.push({
+                    content: isTarget ? pair.odd : pair.main,
+                    isTarget,
+                    isText: false
+                });
+            }
+
+            const tRow = Math.floor(targetIndex / cols) + 1;
+            const tCol = (targetIndex % cols) + 1;
+
+            return {
+                question: `Find the Hidden ${pair.odd}`,
+                sub: `Spot the ${pair.name} — Comment Row & Column!`,
+                cols, rows, cells,
+                visualBadge: pair.odd,
+                answerSummary: `Row ${tRow}, Column ${tCol}`,
+                isCode: false
+            };
+        }
+
+        // 5. Speed Counting Challenge (Numbers, Letters, or Icons)
+        function generateCountingPuzzle() {
+            const item = pickUniqueItem(COUNTING_TARGETS, 'count');
+            const { cols, rows } = getGridDimensions(false);
+            const total = cols * rows;
+            const targetCount = Math.floor(Math.random() * 6) + 6; // 6 to 11 targets
+
+            const indices = Array.from({ length: total }, (_, i) => i);
+            for (let i = indices.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [indices[i], indices[j]] = [indices[j], indices[i]];
+            }
+            const targetSet = new Set(indices.slice(0, targetCount));
+
+            const cells = [];
+            for (let i = 0; i < total; i++) {
+                const isTarget = targetSet.has(i);
+                const randomDist = item.distractors[Math.floor(Math.random() * item.distractors.length)];
+                cells.push({
+                    content: isTarget ? item.target : randomDist,
+                    isTarget,
+                    isText: true
+                });
+            }
+
+            return {
+                question: `Count All the ${item.name}`,
+                sub: `Type the exact total number in live chat!`,
+                cols, rows, cells,
+                visualBadge: `${targetCount}`,
+                answerSummary: `Total: ${targetCount} ${item.name}`,
+                isCode: false
+            };
+        }
+
+        // ============================================================================
+        // RENDER BOARD & DYNAMIC SIZING
+        // ============================================================================
+        function renderPuzzle(puzzle) {
+            puzzleBoard.innerHTML = '';
+            puzzleBoard.style.gridTemplateColumns = `repeat(${puzzle.cols}, minmax(0, 1fr))`;
+            puzzleBoard.style.gridTemplateRows = `repeat(${puzzle.rows}, minmax(0, 1fr))`;
+
+            // Calculate dynamic font size based on live container dimensions
+            const rect = puzzleBoard.getBoundingClientRect();
+            const cellW = (rect.width - 24) / puzzle.cols;
+            const cellH = (rect.height - 24) / puzzle.rows;
+            const minDim = Math.min(cellW, cellH);
+
+            // Double codes ('8B') use 0.56 scale so 2 characters fit comfortably; single glyphs use 0.80
+            const scaleFactor = puzzle.isCode ? 0.56 : 0.80;
+            const dynamicFontSize = Math.max(18, Math.floor(minDim * scaleFactor));
+
+            const palette = ['#f8fafc', '#fde047', '#38bdf8', '#c084fc', '#fb923c', '#a7f3d0'];
+            const roundColor = palette[puzzleCount % palette.length];
+
+            puzzle.cells.forEach((cell, idx) => {
+                const div = document.createElement('div');
+                div.className = 'grid-cell w-full h-full flex items-center justify-center rounded-xl select-none';
+                div.style.animationDelay = `${(idx % puzzle.cols) * 14}ms`;
+                div.dataset.target = cell.isTarget ? 'true' : 'false';
+
+                const span = document.createElement('span');
+                span.textContent = cell.content;
+                span.style.fontSize = `${dynamicFontSize}px`;
+                span.className = cell.isText
+                    ? 'num-font font-black leading-none tracking-tight'
+                    : 'leading-none drop-shadow-[0_2px_4px_rgba(0,0,0,0.6)]';
+
+                if (cell.isText && !/[\u{1F300}-\u{1FAFF}]/u.test(cell.content)) {
+                    span.style.color = roundColor;
+                }
+                if (cell.transform && cell.transform !== 'none') {
+                    span.style.display = 'inline-block';
+                    span.style.transform = cell.transform;
+                }
+                div.appendChild(span);
+
+                puzzleBoard.appendChild(div);
+            });
+        }
+
+        // ============================================================================
+        // GAME LOOP CONTROLLER
+        // ============================================================================
+        function loadNextPuzzle() {
+            puzzleCount++;
+            phase = 'SOLVING';
+            timeLeft = PUZZLE_DURATION;
+
+            // Hide center result popup
+            centerResultModal.classList.add('hidden');
+            timerBox.classList.remove('timer-urgent');
+            timerBox.style.borderColor = '#fbbf24';
+            timerDisplay.classList.remove('text-rose-500');
+            timerDisplay.classList.add('text-amber-400');
+
+            // Rotate top psychological hook and bottom ticker
+            hookBanner.textContent = HOOK_BANNERS[(puzzleCount - 1) % HOOK_BANNERS.length];
+            engagementTip.textContent = ENGAGEMENT_TIPS[(puzzleCount - 1) % ENGAGEMENT_TIPS.length];
+
+            // Pick a different category than the previous round (5 categories: 0 to 4)
+            let category;
+            do {
+                category = Math.floor(Math.random() * 5);
+            } while (category === lastCategory);
+            lastCategory = category;
+
+            let puzzle;
+            switch (category) {
+                case 0: puzzle = generateNumberLetterPuzzle(); break;
+                case 1: puzzle = generateDoubleCodePuzzle(); break;
+                case 2: puzzle = generateRotatedPuzzle(); break;
+                case 3: puzzle = generateSubtleEmojiPuzzle(); break;
+                case 4: puzzle = generateCountingPuzzle(); break;
+            }
+
+            // Update Header & Result Modal data
+            questionText.textContent = puzzle.question;
+            subInstruction.textContent = puzzle.sub;
+            answerText.textContent = puzzle.answerSummary;
+
+            resultVisualBadge.textContent = puzzle.visualBadge;
+            resultVisualBadge.style.transform = puzzle.visualTransform || 'none';
+
+            // Reset Timer UI
+            timerDisplay.textContent = timeLeft;
+            progressBar.style.width = '100%';
+
+            renderPuzzle(puzzle);
+            playTone('C5', '16n');
+        }
+
+        function revealAnswer() {
+            phase = 'REVEAL';
+            revealLeft = REVEAL_DURATION;
+            timerBox.classList.remove('timer-urgent');
+
+            // Highlight target cell(s) and dim distractors
+            const allCells = puzzleBoard.querySelectorAll('.grid-cell');
+            allCells.forEach(cell => {
+                if (cell.dataset.target === 'true') {
+                    cell.classList.add('answer-highlight');
+                } else {
+                    cell.classList.add('dimmed-item');
+                }
+            });
+
+            // Pop open the Center Result Card
+            nextCountdown.textContent = revealLeft;
+            centerResultModal.classList.remove('hidden');
+
+            playRevealFanfare();
+        }
+
+        function startStreamEngine() {
+            loadNextPuzzle();
+
+            if (timerInterval) clearInterval(timerInterval);
+            timerInterval = setInterval(() => {
+                if (isPaused) return;
+
+                if (phase === 'SOLVING') {
+                    timeLeft--;
+                    timerDisplay.textContent = Math.max(0, timeLeft);
+
+                    const pct = (timeLeft / PUZZLE_DURATION) * 100;
+                    progressBar.style.width = `${Math.max(0, pct)}%`;
+
+                    // Urgent heartbeat effect in last 4 seconds
+                    if (timeLeft <= 4 && timeLeft > 0) {
+                        timerBox.classList.add('timer-urgent');
+                        timerDisplay.classList.remove('text-amber-400');
+                        timerDisplay.classList.add('text-rose-500');
+                        playTone('A4', '32n');
+                    }
+
+                    if (timeLeft <= 0) {
+                        revealAnswer();
+                    }
+                } else if (phase === 'REVEAL') {
+                    revealLeft--;
+                    nextCountdown.textContent = Math.max(1, revealLeft);
+                    if (revealLeft <= 0) {
+                        loadNextPuzzle();
+                    }
+                }
+            }, 1000);
+        }
+
+        // Recalculate cell scaling cleanly on window resize
+        let resizeTimeout;
+        window.addEventListener('resize', () => {
+            clearTimeout(resizeTimeout);
+            resizeTimeout = setTimeout(() => {
+                if (phase === 'SOLVING') {
+                    loadNextPuzzle();
+                }
+            }, 250);
+        });
+
+        // Boot automatically on load
+        window.onload = function () {
+            startStreamEngine();
+        };
+    </script>
+</body>
+</html>
